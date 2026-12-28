@@ -101,8 +101,6 @@ Un utilizator nou se poate înregistra și din pagina de autentificare, folosind
 
 ![Diagrama de deployment](docs/deployment-diagram.png)
 
-Diagrama poate fi modificată din sursa PlantUML: `docs/deployment-diagram.puml`. Este disponibilă și reprezentarea Graphviz în `docs/deployment-diagram.dot`.
-
 ### Componente și comunicare
 
 - Browserul comunică prin HTTP cu Traefik, care ascultă pe portul 80.

@@ -1,68 +1,121 @@
-# Smart Energy Platform
+# Smart Energy Management Platform
 
-A microservices-based Energy Management System designed to monitor and manage smart energy metering devices.
+A distributed Energy Management System (EMS) for managing smart devices, collecting energy measurements, and exploring consumption history. The platform is implemented as independent services connected through REST and RabbitMQ.
 
-The platform evolves through three development stages, introducing distributed communication patterns, asynchronous messaging, real-time communication and scalable processing.
+## Architecture
 
-## Architecture & Technologies
+![Deployment architecture](docs/deployment-diagram.png)
 
-- **Backend:** Java, Spring Boot
-- **Frontend:** HTML, CSS, JavaScript
-- **Databases:** MySQL
-- **Communication:** REST, RabbitMQ, WebSockets
-- **Infrastructure:** Docker, Docker Compose, Docker Swarm
-- **Reverse Proxy:** Traefik
-- **Authentication:** JWT
+### Services
 
-## Development Stages
+| Component | Responsibility |
+|---|---|
+| `auth-service` | Registration, login, JWT issuance, and token validation |
+| `user-service` | User profiles and user synchronization events |
+| `device-service` | Device management, assignments, and device synchronization |
+| `monitoring-service` | Measurement ingestion, ownership synchronization, and hourly aggregation |
+| `frontend` | Browser interface for administrators and clients |
+| `device-simulator` | Containerized producer of synthetic measurements |
+| `device-simulator-desktop` | Optional standalone desktop measurement producer |
+| `rabbitmq` | Measurement and service synchronization message broker |
+| `reverse-proxy` | Traefik HTTP routing and JWT ForwardAuth |
 
-### 1. Request-Reply Communication
+Each backend service owns a separate MySQL database. Docker volumes persist database data.
 
-The initial platform provides authentication, user management and device management through independent microservices.
+## Technology Stack
 
-**Key features:**
-- JWT authentication and authorization.
-- User and device CRUD operations.
-- Admin and Client roles.
-- Independent MySQL databases.
-- Traefik reverse proxy and API Gateway.
-- Docker-based deployment.
+- Java 17, Spring Boot 3, Spring Data JPA, and Hibernate
+- MySQL 8
+- RabbitMQ
+- Python and Pika
+- HTML, CSS, and JavaScript
+- Nginx
+- Traefik v3.6
+- Docker and Docker Compose
+- JWT and BCrypt
 
-[Explore Assignment 1](../../tree/assignment-1)
+## Features
 
-### 2. Asynchronous Communication
+- User registration and JWT authentication
+- `ADMIN` and `CLIENT` roles
+- User and smart-device management, including device assignments
+- REST APIs for synchronous requests
+- RabbitMQ events for asynchronous synchronization and measurement delivery
+- Asynchronous administrative user and device commands with status polling
+- Synthetic measurements and hourly consumption aggregation
+- Historical consumption views with date and device filters
 
-The platform is extended with event-driven communication and energy consumption monitoring.
+## Communication
 
-**Key features:**
-- RabbitMQ message broker.
-- Device data simulator.
-- Monitoring microservice.
-- Hourly energy consumption aggregation.
-- User and device synchronization.
-- Historical consumption visualization.
+REST handles authentication, validation, and CRUD requests. External requests pass through Traefik; protected routes use the authentication service through ForwardAuth.
 
-[Explore Assignment 2](../../tree/assignment-2)
+RabbitMQ carries measurements through `device.measurements.queue`. The `ems.synchronization` topic exchange distributes user and device lifecycle events to the durable `device.synchronization.queue` and `monitoring.synchronization.queue` queues. Administrative commands return `202 Accepted` with a `commandId`; the frontend polls until the command succeeds or fails.
 
-### 3. WebSockets and Load Balancing
+## Requirements
 
-The platform introduces real-time communication and scalable monitoring infrastructure.
+- Docker Desktop or Docker Engine with Docker Compose
+- Python 3.10+ and Tkinter only if you want to run the optional desktop simulator
 
-**Key features:**
-- WebSocket notifications.
-- Client-to-admin support chat.
-- Rule-based customer support chatbot.
-- AI-powered customer support.
-- Monitoring service replicas.
-- Load balancing with RabbitMQ.
-- Docker Swarm orchestration.
+Java and Maven are not required on the host when using Docker Compose.
 
-[Explore Assignment 3](../../tree/assignment-3)
+## Run with Docker Compose
 
-## Project Structure
+1. Create a local environment file:
 
-Each assignment is maintained in a separate Git branch, representing an incremental stage in the evolution of the platform.
+   ```powershell
+   Copy-Item .env.example .env
+   ```
 
-## Purpose
+   Replace every placeholder with a unique local value, including MySQL and RabbitMQ passwords, the admin and client seed passwords, and a JWT signing secret of at least 32 characters. The seed accounts use the usernames `admin` and `client`; their passwords come only from your local `.env`. Keep `.env` private; it is excluded from Git.
 
-Developed as an educational project to explore distributed systems architecture and implementation.
+2. Build and start the services:
+
+   ```powershell
+   docker compose up --build -d
+   ```
+
+3. Open the frontend at [http://localhost](http://localhost). The Traefik dashboard is available at [http://localhost:8080](http://localhost:8080).
+
+4. Follow service startup and diagnose issues with:
+
+   ```powershell
+   docker compose ps
+   docker compose logs -f
+   ```
+
+Stop the stack with `docker compose down`. Add `-v` only when you also intend to delete the database volumes and their data.
+
+## Desktop Measurement Simulator
+
+The desktop producer is optional and can run outside Docker while the Compose stack and RabbitMQ are available. From the repository root on Windows:
+
+```powershell
+py -m venv .venv-simulator
+.venv-simulator\Scripts\Activate.ps1
+py -m pip install -r device-simulator-desktop\requirements.txt
+py device-simulator-desktop\simulator_gui.py
+```
+
+If PowerShell blocks environment activation, call `.venv-simulator\Scripts\python.exe` directly to install the requirements and launch `device-simulator-desktop\simulator_gui.py`. Enter the RabbitMQ connection settings in the GUI, along with a device UUID that exists in the platform. A user UUID is optional and should match the device assignment when provided. The producer publishes persistent JSON measurements to `device.measurements.queue`; its default interval is 600 seconds. Stop the containerized `device-simulator` with `docker compose stop device-simulator` to avoid duplicate measurements during desktop testing.
+
+## Repository Layout
+
+```text
+auth-service/                 Authentication API
+user-service/                 User management API
+device-service/               Device management API
+monitoring-service/           Measurement and aggregation API
+device-simulator/             Containerized measurement producer
+device-simulator-desktop/     Optional Tkinter producer
+db/                           Database initialization scripts
+dynamic/                      Traefik dynamic routing configuration
+frontend/                     Web application
+docs/                         Architecture documentation
+docker-compose.yml            Local multi-service deployment
+traefik.yml                   Traefik static configuration
+.env.example                  Local configuration template
+```
+
+## Configuration and Security
+
+Copy `.env.example` to `.env` and replace its example values before starting the stack. Do not commit `.env`, real credentials, signing keys, or production secrets. Use separate strong credentials outside local development and rotate any credential that has been exposed.

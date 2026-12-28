@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Energy Management System</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="topbar" hidden>
+    <h1>&#9889; Energy Management System</h1>
+    <div class="right">
+      <span id="who"></span>
+      <button id="logout-btn" class="secondary">Logout</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= LOGIN / REGISTER ================= -->
+    <section id="login-view" class="card narrow">
+      <h2 id="auth-title">Sign in</h2>
+
+      <form id="login-form">
+        <label>Username <input id="login-username" required autocomplete="username"></label>
+        <label>Password <input id="login-password" type="password" required autocomplete="current-password"></label>
+        <button type="submit">Login</button>
+        <p class="hint"><a href="#" id="show-register">Create a client account</a></p>
+      </form>
+
+      <form id="register-form" hidden>
+        <label>Username <input id="reg-username" required minlength="3"></label>
+        <label>Password <input id="reg-password" type="password" required minlength="6"></label>
+        <label>Full name <input id="reg-name" required></label>
+        <label>Email <input id="reg-email" type="email"></label>
+        <label>Address <input id="reg-address"></label>
+        <label>Age <input id="reg-age" type="number" min="0" max="120"></label>
+        <button type="submit">Register</button>
+        <p class="hint"><a href="#" id="show-login">Back to login</a></p>
+      </form>
+    </section>
+
+    <!-- ================= ADMIN ================= -->
+    <section id="admin-view" hidden>
+      <nav class="tabs">
+        <button class="tab active" data-tab="users-panel">Users</button>
+        <button class="tab" data-tab="devices-panel">Devices</button>
+      </nav>
+
+      <div id="users-panel" class="panel">
+        <div class="card">
+          <h2 id="user-form-title">Add user</h2>
+          <form id="user-form" class="grid">
+            <input type="hidden" id="u-id">
+            <label>Username <input id="u-username" required minlength="3"></label>
+            <label>Full name <input id="u-name" required></label>
+            <label>Email <input id="u-email" type="email"></label>
+            <label>Address <input id="u-address"></label>
+            <label>Age <input id="u-age" type="number" min="0" max="120"></label>
+            <label>Role
+              <select id="u-role"><option>CLIENT</option><option>ADMIN</option></select>
+            </label>
+            <label>Password <input id="u-password" type="password" placeholder="required on create"></label>
+            <div class="actions">
+              <button type="submit">Save</button>
+              <button type="button" id="u-cancel" class="secondary">Clear</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Users</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Age</th><th>Role</th><th></th></tr></thead>
+              <tbody id="users-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="devices-panel" class="panel" hidden>
+        <div class="card">
+          <h2 id="device-form-title">Add device</h2>
+          <form id="device-form" class="grid">
+            <input type="hidden" id="d-id">
+            <input type="hidden" id="d-user">
+            <label>Name <input id="d-name" required></label>
+            <label>Description <input id="d-description"></label>
+            <label>Manufacturer <input id="d-manufacturer"></label>
+            <label>Max consumption (kWh) <input id="d-max" type="number" step="0.01" min="0.01" required></label>
+            <div class="actions">
+              <button type="submit">Save</button>
+              <button type="button" id="d-cancel" class="secondary">Clear</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Devices</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Description</th><th>Manufacturer</th><th>Max (kWh)</th><th>Assigned to</th><th></th></tr></thead>
+              <tbody id="devices-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CLIENT ================= -->
+    <section id="client-view" hidden>
+      <div class="card">
+        <h2>Historical energy consumption</h2>
+        <div class="grid">
+          <label>Select day <input type="date" id="history-date"></label>
+          <label>Filter by device
+            <select id="history-device">
+              <option value="">All my devices</option>
+            </select>
+          </label>
+        </div>
+        <button id="load-history-btn" type="button">Load chart</button>
+        <p class="hint">Hourly energy consumption (kWh) for your devices.</p>
+        <div id="history-chart" role="img" aria-label="Hourly energy consumption chart"></div>
+      </div>
+      <div class="card">
+        <h2>My devices</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Description</th><th>Manufacturer</th><th>Max consumption (kWh)</th></tr></thead>
+            <tbody id="my-devices-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

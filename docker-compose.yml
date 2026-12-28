@@ -1,0 +1,136 @@
+# DS2026 - Assignment 1 - Energy Management System
+# Start:  docker compose up --build
+# App:    http://localhost          Traefik dashboard: http://localhost:8080
+
+networks:
+  shared-network:
+    driver: bridge
+
+volumes:
+  auth_db_data:
+  user_db_data:
+  device_db_data:
+
+services:
+
+  # ----------------------------- Authentication database
+  auth-db:
+    image: mysql:8.0
+    ports:
+      - "127.0.0.1:3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: auth_db
+    volumes:
+      - auth_db_data:/var/lib/mysql
+      - ./db/auth-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - shared-network
+
+  # ----------------------------------- User database
+  user-db:
+    image: mysql:8.0
+    ports:
+      - "127.0.0.1:3308:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: user_db
+    volumes:
+      - user_db_data:/var/lib/mysql
+      - ./db/user-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - shared-network
+
+  # --------------------------------- Device database
+  device-db:
+    image: mysql:8.0
+    ports:
+      - "127.0.0.1:3309:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: device_db
+    volumes:
+      - device_db_data:/var/lib/mysql
+      - ./db/device-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - shared-network
+
+  # ----------------------------------------------- Reverse proxy / API gateway
+  reverse-proxy:
+    image: traefik:v3.6
+    command:
+      - --configFile=/etc/traefik/traefik.yml
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./dynamic:/etc/traefik/dynamic:ro
+    networks:
+      - shared-network
+
+  # ---------------------------------------------------------- Auth microservice
+  auth-service:
+    build: ./auth-service
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://auth-db:3306/auth_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      USER_SERVICE_URL: http://user-service:8081
+      JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - shared-network
+
+  # ---------------------------------------------------------- User microservice
+  user-service:
+    build: ./user-service
+    depends_on:
+      user-db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://user-db:3306/user_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      AUTH_SERVICE_URL: http://auth-service:8083
+      DEVICE_SERVICE_URL: http://device-service:8082
+    networks:
+      - shared-network
+
+  # -------------------------------------------------------- Device microservice
+  device-service:
+    build: ./device-service
+    depends_on:
+      device-db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://device-db:3306/device_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      USER_SERVICE_URL: http://user-service:8081
+    networks:
+      - shared-network
+
+  # ---------------------------------------------------------------- Frontend
+  frontend:
+    build: ./frontend
+    networks:
+      - shared-network

@@ -1,0 +1,104 @@
+
+http:
+  middlewares:
+    jwt-auth:
+      forwardAuth:
+        address: "http://auth-service:8083/auth/validate"
+        trustForwardHeader: true
+        authResponseHeaders:
+          - "X-User-Id"
+          - "X-User-Role"
+          - "X-Username"
+
+    strip-auth:
+      stripPrefix:
+        prefixes:
+          - "/auth"
+
+    strip-users:
+      stripPrefix:
+        prefixes:
+          - "/users"
+
+    strip-devices:
+      stripPrefix:
+        prefixes:
+          - "/devices"
+
+  routers:
+    auth-swagger:
+      rule: "PathPrefix(`/auth/swagger-ui`) || PathPrefix(`/auth/v3/api-docs`)"
+      entryPoints:
+        - web
+      priority: 100
+      middlewares:
+        - strip-auth
+      service: auth-service
+
+    users-swagger:
+      rule: "PathPrefix(`/users/swagger-ui`) || PathPrefix(`/users/v3/api-docs`)"
+      entryPoints:
+        - web
+      priority: 100
+      middlewares:
+        - strip-users
+      service: user-service
+
+    devices-swagger:
+      rule: "PathPrefix(`/devices/swagger-ui`) || PathPrefix(`/devices/v3/api-docs`)"
+      entryPoints:
+        - web
+      priority: 100
+      middlewares:
+        - strip-devices
+      service: device-service
+
+    auth:
+      rule: "PathPrefix(`/auth`) && !PathPrefix(`/auth/internal`) && !PathPrefix(`/auth/validate`)"
+      entryPoints:
+        - web
+      service: auth-service
+
+    users:
+      rule: "PathPrefix(`/api/users`)"
+      entryPoints:
+        - web
+      middlewares:
+        - jwt-auth
+      service: user-service
+
+    devices:
+      rule: "PathPrefix(`/api/devices`)"
+      entryPoints:
+        - web
+      middlewares:
+        - jwt-auth
+      service: device-service
+
+    frontend:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - web
+      priority: 1
+      service: frontend
+
+  services:
+    auth-service:
+      loadBalancer:
+        servers:
+          - url: "http://auth-service:8083"
+
+    user-service:
+      loadBalancer:
+        servers:
+          - url: "http://user-service:8081"
+
+    device-service:
+      loadBalancer:
+        servers:
+          - url: "http://device-service:8082"
+
+    frontend:
+      loadBalancer:
+        servers:
+          - url: "http://frontend:80"

@@ -1,252 +1,253 @@
 # DS2026 – Assignment 1 – Energy Management System
 
-## 1. Descrierea proiectului
+## 1. Project Overview
 
-Energy Management System (EMS) este o aplicație distribuită, construită pe baza unei arhitecturi cu microservicii. Aplicația permite utilizatorilor autentificați să consulte și să gestioneze dispozitive inteligente de măsurare a consumului de energie.
+The Energy Management System (EMS) is a distributed application built with a microservices architecture. Authenticated users can view and manage smart devices that measure energy consumption.
 
-Sistemul folosește modelul de comunicare **Request-Reply** și este containerizat cu Docker. Componentele backend sunt dezvoltate cu Spring Boot, fiecare microserviciu deține propria bază de date MySQL, iar Traefik funcționează ca reverse proxy și API Gateway.
+The system uses the **Request–Reply** communication pattern and runs in Docker containers. The backend components are built with Spring Boot. Each microservice owns a separate MySQL database, and Traefik acts as the reverse proxy and API gateway.
 
-Aplicația are două roluri:
-- **ADMIN** – poate gestiona utilizatorii și dispozitivele și poate asocia dispozitive utilizatorilor.
-- **CLIENT** – își poate consulta propriile dispozitive asociate.
+The application supports two roles:
 
-## 2. Tehnologii și componente
+- **ADMIN** – manages users and devices and assigns devices to users.
+- **CLIENT** – views the devices assigned to their own account.
 
-| Componentă | Tehnologii | Responsabilitate |
+## 2. Technologies and Components
+
+| Component | Technologies | Responsibility |
 |---|---|---|
-| `frontend` | HTML, CSS, JavaScript, Nginx | Interfața web: autentificare, înregistrare și pagini în funcție de rol |
-| `reverse-proxy` | Traefik v3.6 | Punct unic de intrare, rutare HTTP și validarea JWT prin ForwardAuth |
-| `auth-service` | Java, Spring Boot 3, Spring Data JPA, JWT, BCrypt | Înregistrare, autentificare, generarea și validarea tokenurilor |
-| `user-service` | Java, Spring Boot 3, Spring Data JPA | Operații CRUD pentru utilizatori și sincronizarea datelor de autentificare |
-| `device-service` | Java, Spring Boot 3, Spring Data JPA | Operații CRUD pentru dispozitive și asocierea/dezasocierea acestora de utilizatori |
-| Baze de date | MySQL 8 | Stocarea separată a datelor pentru autentificare, utilizatori și dispozitive |
-| Containerizare | Docker, Docker Compose | Construirea și pornirea componentelor în containere separate |
+| `frontend` | HTML, CSS, JavaScript, Nginx | Web interface for login, registration, and role-specific pages |
+| `reverse-proxy` | Traefik v3.6 | Single entry point, HTTP routing, and JWT validation through ForwardAuth |
+| `auth-service` | Java, Spring Boot 3, Spring Data JPA, JWT, BCrypt | Registration, authentication, and token issuance and validation |
+| `user-service` | Java, Spring Boot 3, Spring Data JPA | User CRUD operations and authentication data synchronization |
+| `device-service` | Java, Spring Boot 3, Spring Data JPA | Device CRUD operations and device assignment management |
+| Databases | MySQL 8 | Separate storage for authentication, user, and device data |
+| Containerization | Docker, Docker Compose | Builds and runs the components in separate containers |
 
-## 3. Cerințe pentru rulare
+## 3. Requirements
 
-Pentru pornirea întregului sistem sunt necesare:
-- Docker Desktop sau Docker Engine;
-- Docker Compose (pluginul `docker compose`).
+To run the complete system, you need:
 
-Nu este necesară instalarea locală a Java sau Maven pentru rularea prin Docker. Maven și Java sunt folosite în procesul de construire a imaginilor serviciilor.
+- Docker Desktop or Docker Engine;
+- Docker Compose (`docker compose` plugin).
 
-## 4. Pornirea aplicației
+You do not need to install Java or Maven locally to run the application with Docker. Java and Maven are used while building the service images.
 
-Deschide un terminal în directorul principal al proiectului, acolo unde se află fișierul `docker-compose.yml`, apoi execută:
+## 4. Starting the Application
+
+Open a terminal in the project root, where `docker-compose.yml` is located, and run:
 
 ```bash
 docker compose up --build -d
 ```
 
-La prima pornire, construirea imaginilor poate dura câteva minute, deoarece Maven descarcă dependențele necesare.
+The first build may take a few minutes while Maven downloads the required dependencies.
 
-Pentru a verifica starea containerelor:
+Check the container status with:
 
 ```bash
 docker compose ps
 ```
 
-Pentru a urmări mesajele unui serviciu:
+Follow a service's logs with:
 
 ```bash
 docker compose logs -f auth-service
 ```
 
-Poți înlocui `auth-service` cu `user-service`, `device-service`, `reverse-proxy`, `frontend` sau numele unuia dintre containerele bazei de date.
+You can replace `auth-service` with `user-service`, `device-service`, `reverse-proxy`, `frontend`, or a database container name.
 
-### Adrese și porturi
+### Addresses and Ports
 
-| Componentă | Adresă / port | Observații |
+| Component | Address / port | Notes |
 |---|---|---|
-| Aplicația web | [http://localhost](http://localhost) | Punctul de acces pentru utilizatori; traficul este direcționat prin Traefik |
-| Traefik Dashboard | [http://localhost:8080](http://localhost:8080) | Interfață de monitorizare, disponibilă pentru dezvoltare |
-| `auth-db` | `127.0.0.1:3307` | Port local pentru acces la baza de date de autentificare |
-| `user-db` | `127.0.0.1:3308` | Port local pentru acces la baza de date a utilizatorilor |
-| `device-db` | `127.0.0.1:3309` | Port local pentru acces la baza de date a dispozitivelor |
+| Web application | [http://localhost](http://localhost) | User entry point; traffic is routed through Traefik |
+| Traefik dashboard | [http://localhost:8080](http://localhost:8080) | Development monitoring interface |
+| `auth-db` | `127.0.0.1:3307` | Local access to the authentication database |
+| `user-db` | `127.0.0.1:3308` | Local access to the user database |
+| `device-db` | `127.0.0.1:3309` | Local access to the device database |
 
-**Important:** microserviciile `auth-service`, `user-service` și `device-service` nu publică porturi direct pe calculatorul gazdă. Ele pot fi accesate de celelalte containere prin rețeaua Docker `shared-network`, iar cererile externe către API trec prin Traefik, pe portul 80. Prin urmare, adresele directe precum `http://localhost:8081`, `http://localhost:8082` și `http://localhost:8083` nu sunt puncte de acces publicate.
+**Important:** `auth-service`, `user-service`, and `device-service` do not publish their ports directly on the host. Other containers can reach them through the Docker `shared-network`; external API requests go through Traefik on port 80. Therefore, addresses such as `http://localhost:8081`, `http://localhost:8082`, and `http://localhost:8083` are not published entry points.
 
-Porturile bazelor de date sunt legate de `127.0.0.1`, astfel încât să nu fie expuse pe toate interfețele de rețea ale calculatorului. Porturile 3307–3309 evită conflictul cu o instalare MySQL locală care folosește portul 3306.
+Database ports are bound to `127.0.0.1`, so they are not exposed on every host network interface. Ports 3307–3309 also avoid conflicts with a local MySQL instance using port 3306.
 
-### Oprirea aplicației
+### Stopping the Application
 
-Pentru oprirea containerelor:
+Stop the containers with:
 
 ```bash
 docker compose down
 ```
 
-Comanda păstrează volumele Docker și, implicit, datele din bazele de date.
+This keeps Docker volumes and database data.
 
-Pentru ștergerea containerelor și a volumelor asociate bazelor de date:
+To remove the containers and their database volumes:
 
 ```bash
 docker compose down -v
 ```
 
-**Atenție:** opțiunea `-v` șterge datele persistente. La următoarea pornire, volumele vor fi create din nou, iar scripturile SQL de inițializare vor fi executate pentru bazele de date goale.
+**Warning:** `-v` deletes persistent data. On the next start, Docker will recreate the volumes and run the SQL initialization scripts against empty databases.
 
-## 5. Conturi demonstrative
+## 5. Demo Accounts
 
-La prima pornire, serviciile creează automat conturile demonstrative dacă baza de date corespunzătoare nu conține deja înregistrări.
+On first startup, the services create demo accounts when the corresponding database has no records. The seeded account names and passwords are defined in the authentication service's `DataSeeder`; avoid using these demo credentials outside a local development environment.
 
-| Utilizator | Parolă | Rol | Permisiuni |
-|---|---|---|---|
-| `admin` | `admin123` | `ADMIN` | Gestionarea utilizatorilor și dispozitivelor; asocierea dispozitivelor |
-| `client` | `client123` | `CLIENT` | Vizualizarea dispozitivelor asociate propriului cont |
+Users can also register from the login page. Public registration creates an account with the `CLIENT` role.
 
-Un utilizator nou se poate înregistra și din pagina de autentificare, folosind opțiunea de creare a unui cont de client. Înregistrarea publică creează un cont cu rolul `CLIENT`.
+## 6. System Architecture
 
-## 6. Arhitectura sistemului
+![Deployment diagram](docs/deployment-diagram.png)
 
-![Diagrama de deployment](docs/deployment-diagram.png)
+The diagram source is available in PlantUML at `docs/deployment-diagram.puml` and in Graphviz format at `docs/deployment-diagram.dot`.
 
-### Componente și comunicare
+### Components and Communication
 
-- Browserul comunică prin HTTP cu Traefik, care ascultă pe portul 80.
-- Traefik direcționează cererile pentru interfața web către containerul `frontend` (Nginx).
-- Cererile de autentificare și înregistrare sunt direcționate către `auth-service`.
-- Cererile către `/api/users` sunt direcționate către `user-service`.
-- Cererile către `/api/devices` sunt direcționate către `device-service`.
-- Fiecare microserviciu comunică cu propria bază de date MySQL.
-- Comunicarea dintre microservicii se realizează prin REST, în interiorul rețelei Docker `shared-network`.
+- The browser communicates with Traefik over HTTP. Traefik listens on port 80.
+- Traefik routes web interface requests to the `frontend` (Nginx) container.
+- Login and registration requests go to `auth-service`.
+- Requests to `/api/users` go to `user-service`.
+- Requests to `/api/devices` go to `device-service`.
+- Each microservice communicates with its own MySQL database.
+- Microservices communicate synchronously through REST within the Docker `shared-network`.
 
-### Fluxul de autentificare și autorizare
+### Authentication and Authorization Flow
 
-1. Utilizatorul trimite datele de autentificare prin `POST /auth/login`.
-2. `auth-service` verifică parola folosind hash-ul BCrypt stocat în `auth_db`.
-3. Dacă datele sunt corecte, serviciul generează un JWT. Tokenul conține identificatorul utilizatorului și informații precum rolul și numele de utilizator. Durata de valabilitate configurată este de o oră.
-4. Frontend-ul transmite tokenul în antetul `Authorization: Bearer <token>` pentru cererile protejate.
-5. Înainte de a trimite o cerere către un API protejat, Traefik apelează endpoint-ul intern `auth-service/auth/validate`, prin middleware-ul ForwardAuth.
-6. `auth-service` verifică semnătura, expirarea tokenului și permisiunile rolului. Un token invalid sau expirat este respins, iar un utilizator fără permisiunile necesare nu primește acces.
-7. Dacă validarea reușește, Traefik transmite cererea către microserviciul corespunzător și transmite antetele de identitate returnate de serviciul de autentificare: `X-User-Id`, `X-User-Role` și `X-Username`.
+1. The user submits credentials with `POST /auth/login`.
+2. `auth-service` checks the password against the BCrypt hash stored in `auth_db`.
+3. If the credentials are valid, the service issues a JWT containing the user ID and information such as the role and username. The configured token lifetime is one hour.
+4. The frontend sends the token in the `Authorization: Bearer <token>` header with protected requests.
+5. Before forwarding a request to a protected API, Traefik calls the internal `auth-service/auth/validate` endpoint through the ForwardAuth middleware.
+6. `auth-service` checks the token signature, expiry, and role permissions. Invalid or expired tokens are rejected, and users without the required permissions are denied access.
+7. On success, Traefik forwards the request to the relevant microservice and passes identity headers returned by the authentication service: `X-User-Id`, `X-User-Role`, and `X-Username`.
 
-Regulile de acces la nivelul gateway-ului sunt:
-- `ADMIN` – acces la operațiile administrative ale API-urilor;
-- `CLIENT` – acces la `GET /api/devices/my`, pentru consultarea propriilor dispozitive.
+Gateway access rules:
 
-Endpoint-ul de validare și endpoint-urile interne ale microserviciilor nu sunt publicate ca rute externe în configurația Traefik. Ele sunt destinate comunicării interne în rețeaua Docker.
+- `ADMIN` – access to administrative API operations;
+- `CLIENT` – access to `GET /api/devices/my` to view their own devices.
 
-## 7. Comunicarea și sincronizarea microserviciilor
+The validation endpoint and internal microservice endpoints are not exposed as external routes in Traefik. They are intended for communication within the Docker network.
 
-Fiecare microserviciu își gestionează propriile date și propria bază de date:
+## 7. Microservice Communication and Synchronization
 
-- `auth-service` gestionează datele de autentificare și rolurile;
-- `user-service` gestionează profilurile utilizatorilor;
-- `device-service` gestionează dispozitivele și asocierea acestora cu utilizatorii.
+Each microservice manages its own data and database:
 
-Pentru operațiile care implică mai multe servicii sunt folosite apeluri REST sincrone:
+- `auth-service` manages credentials and roles;
+- `user-service` manages user profiles;
+- `device-service` manages devices and their assignments to users.
 
-- **Crearea unui utilizator de către administrator:** `user-service` salvează profilul și solicită apoi crearea datelor de autentificare în `auth-service`. Dacă operația secundară eșuează, serviciul încearcă să anuleze modificarea inițială.
-- **Înregistrarea unui client:** `auth-service` creează datele de autentificare și solicită apoi crearea profilului în `user-service`. Dacă profilul nu poate fi creat, serviciul încearcă să anuleze crearea contului.
-- **Actualizarea unui utilizator:** datele de autentificare (nume de utilizator, rol și, opțional, parolă) sunt actualizate în `auth-service`, apoi este actualizat profilul în `user-service`.
-- **Ștergerea unui utilizator:** dispozitivele asociate sunt dezasociate, datele de autentificare sunt șterse, apoi este șters profilul utilizatorului.
-- **Asocierea unui dispozitiv:** `device-service` verifică prin `user-service` dacă utilizatorul există înainte de a asocia dispozitivul.
+Operations involving multiple services use synchronous REST calls:
 
-Identificatorul UUID al utilizatorului este comun între înregistrarea din `auth_db.credentials`, profilul din `user_db.users` și câmpul `device_db.devices.user_id`.
+- **Administrator creates a user:** `user-service` saves the profile and then requests creation of the credentials in `auth-service`. If the second operation fails, the service attempts to roll back the initial change.
+- **Client registration:** `auth-service` creates the credentials and then asks `user-service` to create the profile. If profile creation fails, the service attempts to remove the newly created credentials.
+- **User update:** credentials (username, role, and optionally password) are updated in `auth-service`, followed by the profile update in `user-service`.
+- **User deletion:** assigned devices are unassigned, credentials are deleted, and then the user profile is deleted.
+- **Device assignment:** `device-service` checks with `user-service` that the user exists before assigning the device.
 
-Aceste apeluri sunt sincrone și includ logică de compensare în anumite operații. Ele nu reprezintă o tranzacție distribuită atomică între cele trei baze de date.
+The user's UUID is shared by the records in `auth_db.credentials`, `user_db.users`, and the `device_db.devices.user_id` field.
 
-## 8. API REST
+These calls are synchronous and some operations include compensating logic. They do not provide an atomic distributed transaction across all three databases.
 
-Rutele de mai jos sunt expuse prin Traefik, cu excepția endpoint-urilor interne. Accesul este controlat de autentificare și rol.
+## 8. REST API
+
+Except for internal endpoints, the routes below are exposed through Traefik. Access is controlled by authentication and role.
 
 ### Auth Service
 
-| Metodă | Rută | Acces | Descriere |
+| Method | Route | Access | Description |
 |---|---|---|---|
-| `POST` | `/auth/login` | Public | Autentifică utilizatorul și returnează JWT și datele contului |
-| `POST` | `/auth/register` | Public | Creează un cont de client și profilul asociat |
+| `POST` | `/auth/login` | Public | Authenticates a user and returns a JWT and account details |
+| `POST` | `/auth/register` | Public | Creates a client account and its associated profile |
 
-Endpoint-ul `GET /auth/validate` este folosit de Traefik prin ForwardAuth și nu este destinat apelării directe din frontend.
+Traefik uses `GET /auth/validate` through ForwardAuth. The frontend should not call it directly.
 
 ### User Service
 
-| Metodă | Rută | Acces | Descriere |
+| Method | Route | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/users` | ADMIN | Returnează lista utilizatorilor |
-| `GET` | `/api/users/{id}` | ADMIN | Returnează utilizatorul cu identificatorul specificat |
-| `POST` | `/api/users` | ADMIN | Creează un utilizator și datele de autentificare aferente |
-| `PUT` | `/api/users/{id}` | ADMIN | Actualizează datele unui utilizator |
-| `DELETE` | `/api/users/{id}` | ADMIN | Șterge utilizatorul și gestionează datele asociate în celelalte servicii |
+| `GET` | `/api/users` | ADMIN | Returns the list of users |
+| `GET` | `/api/users/{id}` | ADMIN | Returns the user with the specified ID |
+| `POST` | `/api/users` | ADMIN | Creates a user and the associated credentials |
+| `PUT` | `/api/users/{id}` | ADMIN | Updates a user's data |
+| `DELETE` | `/api/users/{id}` | ADMIN | Deletes a user and handles related data in other services |
 
 ### Device Service
 
-| Metodă | Rută | Acces | Descriere |
+| Method | Route | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/devices` | ADMIN | Returnează lista dispozitivelor |
-| `GET` | `/api/devices/{id}` | ADMIN | Returnează un dispozitiv după identificator |
-| `GET` | `/api/devices/user/{userId}` | ADMIN | Returnează dispozitivele unui utilizator |
-| `POST` | `/api/devices` | ADMIN | Creează un dispozitiv |
-| `PUT` | `/api/devices/{id}` | ADMIN | Actualizează un dispozitiv |
-| `DELETE` | `/api/devices/{id}` | ADMIN | Șterge un dispozitiv |
-| `PUT` | `/api/devices/{id}/assign/{userId}` | ADMIN | Asociază dispozitivul unui utilizator |
-| `PUT` | `/api/devices/{id}/unassign` | ADMIN | Elimină asocierea dispozitivului |
-| `GET` | `/api/devices/my` | CLIENT | Returnează dispozitivele utilizatorului autentificat |
+| `GET` | `/api/devices` | ADMIN | Returns the list of devices |
+| `GET` | `/api/devices/{id}` | ADMIN | Returns a device by ID |
+| `GET` | `/api/devices/user/{userId}` | ADMIN | Returns the devices assigned to a user |
+| `POST` | `/api/devices` | ADMIN | Creates a device |
+| `PUT` | `/api/devices/{id}` | ADMIN | Updates a device |
+| `DELETE` | `/api/devices/{id}` | ADMIN | Deletes a device |
+| `PUT` | `/api/devices/{id}/assign/{userId}` | ADMIN | Assigns a device to a user |
+| `PUT` | `/api/devices/{id}/unassign` | ADMIN | Removes a device assignment |
+| `GET` | `/api/devices/my` | CLIENT | Returns devices assigned to the authenticated user |
 
-### Documentația OpenAPI / Swagger
+### OpenAPI / Swagger Documentation
 
-Proiectul include dependența Springdoc OpenAPI în cele trei microservicii. Totuși, porturile microserviciilor nu sunt publicate pe host, iar configurația Traefik nu expune rutele Swagger ca endpoint-uri publice. Pentru a accesa interfețele Swagger în timpul dezvoltării, serviciul respectiv trebuie pornit separat sau trebuie configurată temporar o rută/expunere locală dedicată. Nu folosi expunerea directă a microserviciilor într-un mediu de producție.
+The three microservices include the Springdoc OpenAPI dependency. Their ports are not published on the host, and Traefik does not expose Swagger routes publicly. To access Swagger during development, start the relevant service separately or configure a temporary local route or port mapping. Do not expose microservice ports directly in production.
 
-## 9. Baze de date și inițializare
+## 9. Databases and Initialization
 
-Sistemul folosește trei containere MySQL 8, fiecare cu propriul volum persistent și propriul script SQL de inițializare:
+The system uses three MySQL 8 containers. Each has a persistent volume and its own SQL initialization script:
 
-| Container | Bază de date | Script SQL | Volum Docker |
+| Container | Database | SQL script | Docker volume |
 |---|---|---|---|
 | `auth-db` | `auth_db` | `db/auth-init.sql` | `auth_db_data` |
 | `user-db` | `user_db` | `db/user-init.sql` | `user_db_data` |
 | `device-db` | `device_db` | `db/device-init.sql` | `device_db_data` |
 
-Fiecare script este montat în container la calea `/docker-entrypoint-initdb.d/init.sql`, cu permisiune read-only (`:ro`). Numele `init.sql` din interiorul containerului este doar numele destinației montării; fișierele sursă de pe calculator sunt cele trei scripturi separate menționate în tabel.
+Each script is mounted read-only (`:ro`) inside the container at `/docker-entrypoint-initdb.d/init.sql`. The destination name `init.sql` is only the name used inside the container; the host files are the three separate scripts listed above.
 
-Structura principală a tabelelor este:
+Main tables:
 
 - `auth_db.credentials` – `id`, `username`, `password_hash`, `role`;
 - `user_db.users` – `id`, `username`, `name`, `email`, `address`, `age`, `role`;
 - `device_db.devices` – `id`, `name`, `description`, `manufacturer`, `max_consumption`, `user_id`.
 
-Hibernate este configurat cu `ddl-auto=update`, astfel încât să actualizeze schema entităților la pornirea aplicațiilor. Datele demonstrative sunt adăugate de clasele `DataSeeder` ale microserviciilor atunci când tabelele respective sunt goale. Parolele conturilor demonstrative sunt stocate sub formă de hash BCrypt, nu în clar în scripturile SQL.
+Hibernate uses `ddl-auto=update` to update entity schemas when applications start. Each service's `DataSeeder` adds demo data when its tables are empty. Demo account passwords are stored as BCrypt hashes, not as plaintext in SQL scripts.
 
-## 10. Structura proiectului
+## 10. Project Structure
 
 ```text
 .
-├── auth-service/          # Autentificare, JWT și validare ForwardAuth
-├── user-service/          # Gestionarea utilizatorilor
-├── device-service/        # Gestionarea dispozitivelor și asocierea cu utilizatorii
-├── frontend/              # Interfața web (HTML, CSS, JavaScript și Nginx)
+├── auth-service/          # Authentication, JWT, and ForwardAuth validation
+├── user-service/          # User management
+├── device-service/        # Device management and user assignment
+├── frontend/              # Web interface (HTML, CSS, JavaScript, and Nginx)
 ├── db/
-│   ├── auth-init.sql      # Inițializarea bazei auth_db
-│   ├── user-init.sql      # Inițializarea bazei user_db
-│   └── device-init.sql    # Inițializarea bazei device_db
+│   ├── auth-init.sql      # Initialize auth_db
+│   ├── user-init.sql      # Initialize user_db
+│   └── device-init.sql    # Initialize device_db
 ├── docs/
 │   ├── deployment-diagram.png
 │   ├── deployment-diagram.puml
 │   └── deployment-diagram.dot
 ├── dynamic/
-│   └── path.yml           # Rutarea dinamică Traefik și middleware-ul ForwardAuth
-├── docker-compose.yml     # Definirea containerelor, rețelei și volumelor
-└── traefik.yml            # Configurația principală Traefik
+│   └── path.yml           # Traefik routing and ForwardAuth middleware
+├── docker-compose.yml     # Containers, network, and volumes
+└── traefik.yml            # Main Traefik configuration
 ```
 
-Fiecare microserviciu backend este organizat pe straturi, folosind controllere, servicii, repository-uri, entități și DTO-uri. Tratarea erorilor API este centralizată prin clase `@RestControllerAdvice`.
+Each backend microservice follows a layered structure with controllers, services, repositories, entities, and DTOs. API error handling is centralized in `@RestControllerAdvice` classes.
 
-## 11. Note de configurare și securitate
+## 11. Configuration and Security Notes
 
-- Traefik folosește imaginea `traefik:v3.6`.
-- Cheia `JWT_SECRET` din `docker-compose.yml` este una demonstrativă și trebuie înlocuită înainte de orice utilizare reală.
-- Dashboard-ul Traefik este configurat pentru dezvoltare (`api.insecure=true`). Nu utiliza această configurare într-un mediu de producție.
-- Parolele MySQL din fișierul Compose sunt configurate pentru laborator. Pentru un mediu real, folosește secrete și parole puternice.
-- Microserviciile comunică între ele prin numele serviciilor Docker și porturile interne, nu prin `localhost`.
-- Nu publica porturile microserviciilor direct pe host dacă vrei ca Traefik să rămână singurul punct de intrare pentru API.
+- Traefik uses the `traefik:v3.6` image.
+- The `JWT_SECRET` value in `docker-compose.yml` is for demonstration and must be replaced before real use.
+- The Traefik dashboard is configured for development with `api.insecure=true`. Do not use this configuration in production.
+- MySQL passwords in the Compose file are intended for the lab. Use secrets and strong passwords in a real environment.
+- Microservices communicate through Docker service names and internal ports, not through `localhost`.
+- Do not publish microservice ports directly on the host if Traefik should remain the only API entry point.
 
-## 12. Predarea proiectului
+## 12. Submission Checklist
 
-Înainte de predare:
-1. Verifică pornirea containerelor cu `docker compose ps`.
-2. Verifică funcționalitatea aplicației prin [http://localhost](http://localhost).
-3. Verifică autentificarea pentru ambele roluri și operațiile permise fiecăruia.
-4. Verifică faptul că serviciile backend nu sunt accesibile direct prin porturi publicate pe host.
-5. Trimite codul sursă în repository-ul GitLab cu denumirea cerută în enunț: `DS2026_Group_LastName_FirstName_Assignment_Number`.
-6. Acordă acces utilizatorului/grupului `utcn_dsrl`, conform instrucțiunilor de predare.
+Before submitting:
+
+1. Check that the containers start with `docker compose ps`.
+2. Open the application at [http://localhost](http://localhost) and verify that it works.
+3. Test authentication for both roles and verify each role's allowed operations.
+4. Confirm that backend services are not directly reachable through host-published ports.
+5. Push the source code to the GitLab repository using the name required by the assignment: `DS2026_Group_LastName_FirstName_Assignment_Number`.
+6. Grant access to the `utcn_dsrl` user or group, as required by the submission instructions.

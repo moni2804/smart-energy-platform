@@ -1,0 +1,13 @@
+api:
+  dashboard: true
+  insecure: true
+entryPoints:
+  web:
+    address: ":80"
+providers:
+  file:
+    filename: /etc/traefik/dynamic/path.yml
+    watch: true
+log:
+  level: INFO
+accessLog: {}

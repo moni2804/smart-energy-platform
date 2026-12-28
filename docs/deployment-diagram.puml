@@ -1,0 +1,59 @@
+@startuml
+title Energy Management System — Assignment 3\nUML Deployment Diagram (Docker Swarm)
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+
+node "Client PC" <<device>> {
+  node "Web browser" <<execution environment>> {
+    artifact "EMS UI (HTML/JS)\nREST + WebSocket client" as ui
+  }
+  artifact "Desktop device simulator\n(Python/Tkinter, optional)" as desk
+}
+cloud "Google Gemini API" <<external system>> as gemini
+
+node "Docker Swarm manager node" <<device>> {
+  node "Docker Engine (swarm mode)\noverlay network: shared-network" <<execution environment>> {
+    node "reverse-proxy ×1\nTraefik v3.6 :80 / :8080" <<container>> as proxy
+    node "frontend ×1\nNginx :80" <<container>> as frontend
+    node "auth-service ×1\nSpring Boot :8083" <<container>> as auth
+    node "user-service ×1\nSpring Boot :8081" <<container>> as users
+    node "device-service ×1\nSpring Boot :8082" <<container>> as devices
+    node "customer-support-service ×2\nSpring Boot :8085\nWebSocket /ws, chat,\n15 rules → AI fallback" <<container>> as support
+    node "device-simulator ×3\nClient 1..N (Python/Pika)\nsimulator slot i ← device partition i" <<container>> as sim
+    node "load-balancer ×1\nPython/Pika\nconsistent hashing(device_id)" <<container>> as lb
+    node "monitoring-service ×N (N=3)\nSpring Boot :8084\nslot i ← monitoring.ingest.i" <<container>> as mon
+    queue "rabbitmq ×1\ndevice.measurements.queue\nmonitoring.ingest.1..N\nems.synchronization (topic)\nems.notifications (fanout)\nems.chat.relay (fanout)" <<container>> as rabbit
+    database "auth-db\nMySQL 8" as authdb
+    database "user-db\nMySQL 8" as userdb
+    database "device-db\nMySQL 8" as devdb
+    database "monitoring-db\nMySQL 8" as mondb
+  }
+}
+
+ui --> proxy : HTTP REST + WebSocket
+proxy --> frontend : /
+proxy --> auth : /auth
+proxy --> users : /api/users (JWT ForwardAuth)
+proxy --> devices : /api/devices (JWT ForwardAuth)
+proxy --> mon : /api/monitoring (JWT, Swarm VIP)
+proxy --> support : /ws (WebSocket upgrade)
+support ..> auth : validate JWT
+support ..> gemini : HTTPS (no rule matched)
+users ..> auth : REST
+devices ..> users : REST
+sim ..> devices : REST device list
+sim --> rabbit : AMQP measurements
+desk --> rabbit : AMQP :5672
+rabbit --> lb : consume central queue (single consumer)
+lb --> rabbit : publish monitoring.ingest.i
+rabbit --> mon : ingest queue i + sync queue i
+users --> rabbit : sync events
+devices --> rabbit : sync events
+mon --> rabbit : overconsumption (ems.notifications)
+rabbit --> support : notifications + chat relay
+auth --> authdb : JDBC
+users --> userdb : JDBC
+devices --> devdb : JDBC
+mon --> mondb : JDBC
+@enduml

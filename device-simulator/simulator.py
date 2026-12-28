@@ -1,3 +1,5 @@
+import glob
+import hashlib
 import json
 import os
 import random
@@ -11,12 +13,20 @@ import pika
 
 RABBIT_HOST = os.getenv("RABBITMQ_HOST", "localhost")
 RABBIT_USER = os.getenv("RABBITMQ_USER", "guest")
-RABBIT_PASSWORD = os.getenv("RABBITMQ_PASSWORD", "guest")
+RABBIT_PASSWORD = os.getenv("RABBITMQ_PASSWORD", "")
 DEVICE_SERVICE_URL = os.getenv("DEVICE_SERVICE_URL", "http://localhost:8082")
 INTERVAL_SECONDS = int(os.getenv("SIMULATOR_INTERVAL_SECONDS", "600"))
 TIME_ZONE = ZoneInfo("Europe/Bucharest")
-QUEUE = "device.measurements.queue"
+QUEUE = os.getenv("MEASUREMENTS_QUEUE", "device.measurements.queue")
+# Several simulators (Client 1..N) can run in parallel. Each one simulates only the devices
+# whose stable hash falls in its partition, so no device is simulated twice.
+# In Docker Swarm: SIMULATOR_INDEX={{.Task.Slot}}, SIMULATOR_COUNT=<replicas>.
+SIMULATOR_INDEX = int(os.getenv("SIMULATOR_INDEX", "1"))
+SIMULATOR_COUNT = max(1, int(os.getenv("SIMULATOR_COUNT", "1")))
 STATE_FILE = os.getenv("STATE_FILE", ".initialized_devices.json")
+STATE_BASE, STATE_EXT = os.path.splitext(STATE_FILE)
+OWN_STATE_FILE = f"{STATE_BASE}.{SIMULATOR_INDEX}{STATE_EXT}"
+TAG = f"[SIMULATOR {SIMULATOR_INDEX}/{SIMULATOR_COUNT}]"
 DISCOVERY_INTERVAL_SECONDS = 5
 DEVICE_BASE_LOADS = {}
 
@@ -34,7 +44,13 @@ def discover_devices():
     request = Request(DEVICE_SERVICE_URL.rstrip("/") + "/internal/devices/simulator")
     with urlopen(request, timeout=5) as response:
         devices = json.loads(response.read().decode("utf-8"))
-    return [d for d in devices if d.get("id")]
+    return [d for d in devices if d.get("id") and belongs_to_me(d["id"])]
+
+
+def belongs_to_me(device_id):
+    """Stable partitioning (md5, not Python's randomized hash()): device -> simulator 1..N."""
+    bucket = int(hashlib.md5(str(device_id).encode("utf-8")).hexdigest(), 16) % SIMULATOR_COUNT
+    return bucket + 1 == SIMULATOR_INDEX
 
 
 def consumption_for(device_id, timestamp):
@@ -52,12 +68,14 @@ def publish(channel, device, timestamp):
         "device_id": device["id"],
         "user_id": device.get("userId"),
         "measurement_value": value,
+        "max_consumption": device.get("maxConsumption", device.get("max_consumption")),
+        "simulator": SIMULATOR_INDEX,
     }
     channel.basic_publish(
         exchange="", routing_key=QUEUE, body=json.dumps(payload).encode("utf-8"),
         properties=pika.BasicProperties(delivery_mode=2, content_type="application/json")
     )
-    print("Published measurement:", payload, flush=True)
+    print(TAG, "Published measurement:", payload, flush=True)
 
 
 def backfill_device(channel, device):
@@ -66,29 +84,35 @@ def backfill_device(channel, device):
     first = (now - timedelta(days=1)).replace(minute=(now.minute // 10) * 10)
     for step in range(144):
         publish(channel, device, first + timedelta(minutes=10 * step))
-    print(f"Generated 24 hours of demo history for {device.get('name', device['id'])}", flush=True)
+    print(f"{TAG} Generated 24 hours of demo history for {device.get('name', device['id'])}", flush=True)
 
 
 def load_initialized_devices():
-    try:
-        with open(STATE_FILE, "r", encoding="utf-8") as state_file:
-            return set(json.load(state_file))
-    except (OSError, ValueError):
-        return set()
+    # Union of the state files of ALL simulators: if SIMULATOR_COUNT changes and a device moves to
+    # another simulator, its demo history is not generated a second time.
+    initialized = set()
+    for path in glob.glob(f"{STATE_BASE}.*{STATE_EXT}") + [STATE_FILE]:
+        try:
+            with open(path, "r", encoding="utf-8") as state_file:
+                initialized.update(json.load(state_file))
+        except (OSError, ValueError):
+            pass
+    return initialized
 
 
 def save_initialized_devices(device_ids):
-    directory = os.path.dirname(STATE_FILE)
+    directory = os.path.dirname(OWN_STATE_FILE)
     if directory:
         os.makedirs(directory, exist_ok=True)
-    temporary = STATE_FILE + ".tmp"
+    temporary = OWN_STATE_FILE + ".tmp"
     with open(temporary, "w", encoding="utf-8") as state_file:
         json.dump(sorted(device_ids), state_file)
-    os.replace(temporary, STATE_FILE)
+    os.replace(temporary, OWN_STATE_FILE)
 
 
 def main():
     initialized_devices = load_initialized_devices()
+    print(f"{TAG} started; simulates the devices of partition {SIMULATOR_INDEX} out of {SIMULATOR_COUNT}", flush=True)
     connection = None
     channel = None
     next_measurement_at = 0

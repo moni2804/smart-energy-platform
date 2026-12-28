@@ -1,4 +1,5 @@
-# DS2026 - Assignment 2 - Energy Management System
+# DS2026 - Assignment 3 - Energy Management System
+# Local development run (no Swarm). The graded deployment is docker-stack.yml (Docker Swarm).
 # Start:  docker compose up --build
 # App:    http://localhost          Traefik dashboard: http://localhost:8080
 
@@ -122,6 +123,7 @@ services:
   # ---------------------------------------------------------- Auth microservice
   auth-service:
     build: ./auth-service
+    image: ds2026-ems-auth:latest
     depends_on:
       auth-db:
         condition: service_healthy
@@ -139,6 +141,7 @@ services:
   # ---------------------------------------------------------- User microservice
   user-service:
     build: ./user-service
+    image: ds2026-ems-user:latest
     depends_on:
       user-db:
         condition: service_healthy
@@ -159,6 +162,7 @@ services:
   # -------------------------------------------------------- Device microservice
   device-service:
     build: ./device-service
+    image: ds2026-ems-device:latest
     depends_on:
       device-db:
         condition: service_healthy
@@ -175,13 +179,12 @@ services:
     networks:
       - shared-network
 
-  monitoring-service:
+  monitoring-service-1:
     build: ./monitoring-service
+    image: ds2026-ems-monitoring:latest
     depends_on:
-      monitoring-db:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
+      monitoring-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
     environment:
       SPRING_DATASOURCE_URL: "jdbc:mysql://monitoring-db:3306/monitoring_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: root
@@ -189,10 +192,61 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      MONITORING_REPLICA_ID: "1"
+      MONITORING_INGEST_QUEUE: monitoring.ingest.1
+      MONITORING_SYNC_QUEUE: monitoring.synchronization.queue.1
     networks: [shared-network]
 
-  device-simulator:
+  monitoring-service-2:
+    image: ds2026-ems-monitoring:latest
+    build: ./monitoring-service
+    depends_on:
+      monitoring-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://monitoring-db:3306/monitoring_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      MONITORING_REPLICA_ID: "2"
+      MONITORING_INGEST_QUEUE: monitoring.ingest.2
+      MONITORING_SYNC_QUEUE: monitoring.synchronization.queue.2
+    networks: [shared-network]
+
+  load-balancer:
+    build: ./load-balancer
+    image: ds2026-ems-load-balancer:latest
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      MONITORING_REPLICAS: "2"   # must match the number of monitoring-service-N containers
+    networks: [shared-network]
+
+  customer-support-service:
+    build: ./customer-support-service
+    image: ds2026-ems-customer-support:latest
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      auth-service: { condition: service_started }
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      AUTH_SERVICE_URL: http://auth-service:8083
+      WEBSOCKET_ALLOWED_ORIGINS: ${WEBSOCKET_ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    networks: [shared-network]
+
+  device-simulator-1:
     build: ./device-simulator
+    image: ds2026-ems-device-simulator:latest
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -205,11 +259,34 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
       SIMULATOR_INTERVAL_SECONDS: ${SIMULATOR_INTERVAL_SECONDS:-600}
       STATE_FILE: /state/initialized_devices.json
+      SIMULATOR_INDEX: "1"
+      SIMULATOR_COUNT: "2"   # number of device-simulator-N containers
+    volumes:
+      - simulator_state:/state
+    networks: [shared-network]
+
+  device-simulator-2:
+    image: ds2026-ems-device-simulator:latest
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      device-service:
+        condition: service_started
+    environment:
+      DEVICE_SERVICE_URL: http://device-service:8082
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SIMULATOR_INTERVAL_SECONDS: ${SIMULATOR_INTERVAL_SECONDS:-600}
+      STATE_FILE: /state/initialized_devices.json
+      SIMULATOR_INDEX: "2"
+      SIMULATOR_COUNT: "2"   # number of device-simulator-N containers
     volumes:
       - simulator_state:/state
     networks: [shared-network]
 
   frontend:
     build: ./frontend
+    image: ds2026-ems-frontend:latest
     networks:
       - shared-network

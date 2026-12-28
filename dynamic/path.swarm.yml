@@ -1,0 +1,139 @@
+
+http:
+  middlewares:
+    jwt-auth:
+      forwardAuth:
+        address: "http://auth-service:8083/auth/validate"
+        trustForwardHeader: true
+        authResponseHeaders:
+          - "X-User-Id"
+          - "X-User-Role"
+          - "X-Username"
+
+    strip-auth:
+      stripPrefix:
+        prefixes:
+          - "/auth"
+
+    strip-users:
+      stripPrefix:
+        prefixes:
+          - "/users"
+
+    strip-devices:
+      stripPrefix:
+        prefixes:
+          - "/devices"
+
+    strip-monitoring:
+      stripPrefix:
+        prefixes:
+          - "/monitoring"
+
+  routers:
+    auth-swagger:
+      rule: "PathPrefix(`/auth/swagger-ui`) || PathPrefix(`/auth/v3/api-docs`)"
+      entryPoints:
+        - web
+      priority: 100
+      middlewares:
+        - strip-auth
+      service: auth-service
+
+    users-swagger:
+      rule: "PathPrefix(`/users/swagger-ui`) || PathPrefix(`/users/v3/api-docs`)"
+      entryPoints:
+        - web
+      priority: 100
+      middlewares:
+        - strip-users
+      service: user-service
+
+    devices-swagger:
+      rule: "PathPrefix(`/devices/swagger-ui`) || PathPrefix(`/devices/v3/api-docs`)"
+      entryPoints:
+        - web
+      priority: 100
+      middlewares:
+        - strip-devices
+      service: device-service
+
+    auth:
+      rule: "PathPrefix(`/auth`) && !PathPrefix(`/auth/internal`) && !PathPrefix(`/auth/validate`)"
+      entryPoints:
+        - web
+      service: auth-service
+
+    users:
+      rule: "PathPrefix(`/api/users`)"
+      entryPoints:
+        - web
+      middlewares:
+        - jwt-auth
+      service: user-service
+
+    devices:
+      rule: "PathPrefix(`/api/devices`)"
+      entryPoints:
+        - web
+      middlewares:
+        - jwt-auth
+      service: device-service
+
+    monitoring-swagger:
+      rule: "PathPrefix(`/monitoring/swagger-ui`) || PathPrefix(`/monitoring/v3/api-docs`)"
+      entryPoints: [web]
+      priority: 100
+      middlewares: [strip-monitoring]
+      service: monitoring-service
+
+    monitoring:
+      rule: "PathPrefix(`/api/monitoring`)"
+      entryPoints: [web]
+      middlewares: [jwt-auth]
+      service: monitoring-service
+
+    support-websocket:
+      rule: "Path(`/ws`)"
+      entryPoints: [web]
+      priority: 100
+      service: customer-support-service
+
+    frontend:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - web
+      priority: 1
+      service: frontend
+
+  services:
+    auth-service:
+      loadBalancer:
+        servers:
+          - url: "http://auth-service:8083"
+
+    user-service:
+      loadBalancer:
+        servers:
+          - url: "http://user-service:8081"
+
+    device-service:
+      loadBalancer:
+        servers:
+          - url: "http://device-service:8082"
+
+    monitoring-service:
+      loadBalancer:
+        servers:
+          # Swarm VIP: balances HTTP requests across all monitoring-service replicas
+          - url: "http://monitoring-service:8084"
+
+    customer-support-service:
+      loadBalancer:
+        servers:
+          - url: "http://customer-support-service:8085"
+
+    frontend:
+      loadBalancer:
+        servers:
+          - url: "http://frontend:80"

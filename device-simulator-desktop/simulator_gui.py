@@ -1,4 +1,4 @@
-"""Standalone desktop smart-meter simulator for DS2026 Assignment 2."""
+"""Standalone desktop smart-meter simulator for Assignment 3."""
 import json
 import os
 import queue
@@ -11,7 +11,6 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pika
-
 TZ = ZoneInfo("Europe/Bucharest")
 MEASUREMENTS_QUEUE = "device.measurements.queue"
 

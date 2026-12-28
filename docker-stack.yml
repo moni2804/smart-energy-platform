@@ -1,0 +1,262 @@
+# DS2026 - Assignment 3 - Docker Swarm deployment
+#
+#   docker compose build                       # build the ds2026-ems-* images
+#   docker swarm init                          # once
+#   docker stack deploy -c docker-stack.yml ems
+#
+# Number of replicas of the new A3 services:
+#   monitoring-service        3 replicas  (each task consumes monitoring.ingest.<slot>)
+#   device-simulator          3 replicas  (Client 1..3, each simulates its own subset of devices)
+#   load-balancer             1 replica   (single consumer of device.measurements.queue)
+#   customer-support-service  2 replicas  (WebSocket + chat; replicas synchronised through RabbitMQ)
+# If you change SIMULATOR_COUNT, change device-simulator.deploy.replicas to the same value.
+# If you change MONITORING_REPLICAS, change monitoring-service.deploy.replicas to the same value.
+
+version: "3.9"
+
+x-restart: &restart
+  restart_policy:
+    condition: any
+    delay: 5s
+
+x-spring-rabbit: &spring-rabbit
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
+  SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+
+networks:
+  shared-network:
+    driver: overlay
+    attachable: true
+
+volumes:
+  auth_db_data:
+  user_db_data:
+  device_db_data:
+  monitoring_db_data:
+  simulator_state:
+
+configs:
+  traefik_static:
+    file: ./traefik-swarm.yml
+  traefik_dynamic:
+    file: ./dynamic/path.swarm.yml
+  auth_init:
+    file: ./db/auth-init.sql
+  user_init:
+    file: ./db/user-init.sql
+  device_init:
+    file: ./db/device-init.sql
+  monitoring_init:
+    file: ./db/monitoring-init.sql
+
+services:
+
+  # ------------------------------------------------------------------ databases
+  auth-db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: auth_db
+    volumes:
+      - auth_db_data:/var/lib/mysql
+    configs:
+      - source: auth_init
+        target: /docker-entrypoint-initdb.d/init.sql
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  user-db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: user_db
+    volumes:
+      - user_db_data:/var/lib/mysql
+    configs:
+      - source: user_init
+        target: /docker-entrypoint-initdb.d/init.sql
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  device-db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: device_db
+    volumes:
+      - device_db_data:/var/lib/mysql
+    configs:
+      - source: device_init
+        target: /docker-entrypoint-initdb.d/init.sql
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  monitoring-db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: monitoring_db
+    volumes:
+      - monitoring_db_data:/var/lib/mysql
+    configs:
+      - source: monitoring_init
+        target: /docker-entrypoint-initdb.d/init.sql
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  # ------------------------------------------------------------------ broker + gateway
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  reverse-proxy:
+    image: traefik:v3.6
+    command:
+      - --configFile=/etc/traefik/traefik.yml
+    ports:
+      - "80:80"
+      - "8080:8080"
+    configs:
+      - source: traefik_static
+        target: /etc/traefik/traefik.yml
+      - source: traefik_dynamic
+        target: /etc/traefik/dynamic/path.yml
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+      <<: *restart
+
+  # ------------------------------------------------------------------ A1/A2 microservices
+  auth-service:
+    image: ds2026-ems-auth:latest
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://auth-db:3306/auth_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      USER_SERVICE_URL: http://user-service:8081
+      JWT_SECRET: ${JWT_SECRET}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
+      SEED_CLIENT_PASSWORD: ${SEED_CLIENT_PASSWORD}
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  user-service:
+    image: ds2026-ems-user:latest
+    environment:
+      <<: *spring-rabbit
+      SPRING_DATASOURCE_URL: "jdbc:mysql://user-db:3306/user_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      AUTH_SERVICE_URL: http://auth-service:8083
+      DEVICE_SERVICE_URL: http://device-service:8082
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  device-service:
+    image: ds2026-ems-device:latest
+    environment:
+      <<: *spring-rabbit
+      SPRING_DATASOURCE_URL: "jdbc:mysql://device-db:3306/device_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      USER_SERVICE_URL: http://user-service:8081
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  # ------------------------------------------------------------------ A3: load-balanced monitoring
+  monitoring-service:
+    image: ds2026-ems-monitoring:latest
+    environment:
+      <<: *spring-rabbit
+      SPRING_DATASOURCE_URL: "jdbc:mysql://monitoring-db:3306/monitoring_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      # Swarm template: task slot 1..N selects the dedicated ingest queue of this replica.
+      MONITORING_REPLICA_ID: "{{.Task.Slot}}"
+      MONITORING_INGEST_QUEUE: "monitoring.ingest.{{.Task.Slot}}"
+      MONITORING_SYNC_QUEUE: "monitoring.synchronization.queue.{{.Task.Slot}}"
+    networks: [shared-network]
+    deploy:
+      replicas: 3
+      <<: *restart
+
+  load-balancer:
+    image: ds2026-ems-load-balancer:latest
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SOURCE_QUEUE: device.measurements.queue
+      MONITORING_REPLICAS: "3"
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart
+
+  # ------------------------------------------------------------------ A3: chat + WebSocket
+  customer-support-service:
+    image: ds2026-ems-customer-support:latest
+    environment:
+      <<: *spring-rabbit
+      AUTH_SERVICE_URL: http://auth-service:8083
+      WEBSOCKET_ALLOWED_ORIGINS: ${WEBSOCKET_ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    networks: [shared-network]
+    deploy:
+      replicas: 2
+      <<: *restart
+
+  # ------------------------------------------------------------------ producers / UI
+  # Client 1..N device simulators: each task simulates its own partition of the devices.
+  device-simulator:
+    image: ds2026-ems-device-simulator:latest
+    environment:
+      DEVICE_SERVICE_URL: http://device-service:8082
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SIMULATOR_INTERVAL_SECONDS: ${SIMULATOR_INTERVAL_SECONDS:-600}
+      STATE_FILE: /state/initialized_devices.json
+      SIMULATOR_INDEX: "{{.Task.Slot}}"
+      SIMULATOR_COUNT: "3"            # must equal deploy.replicas
+    volumes:
+      - simulator_state:/state
+    networks: [shared-network]
+    deploy:
+      replicas: 3
+      <<: *restart
+
+  frontend:
+    image: ds2026-ems-frontend:latest
+    networks: [shared-network]
+    deploy:
+      replicas: 1
+      <<: *restart

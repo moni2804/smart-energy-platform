@@ -65,8 +65,66 @@
     show('#client-view', logged && !isAdmin);
     if (!logged) return;
     $('#who').textContent = state.user.username + ' (' + state.user.role + ')';
+    connectSupport();
     if (isAdmin) loadAdmin(); else { loadMyDevices(); loadHistory().catch(() => {}); }
   }
+
+  let supportSocket = null;
+  let supportRetry = null;
+  function appendChat(text, cls) {
+    const admin = state.user && state.user.role === 'ADMIN';
+    const host = $(admin ? '#chat-messages-admin' : '#chat-messages-client');
+    if (!host) return;
+    const p = document.createElement('p');
+    p.textContent = text; p.className = cls;
+    host.appendChild(p); host.scrollTop = host.scrollHeight;
+  }
+  function showNotification(data) {
+    const text = `⚠️ Overconsumption: device ${data.deviceId} consumed ${data.measured} kWh in the hour starting ${String(data.hourStart || '').replace('T', ' ')} (maximum ${data.maximum} kWh)`;
+    ['#notifications-admin', '#notifications-client'].forEach(sel => { const el = $(sel); if (el) { const p = document.createElement('p'); p.textContent = text; el.prepend(p); } });
+    toast(text, true);
+  }
+  function connectSupport() {
+    if (!state.token || (supportSocket && (supportSocket.readyState === WebSocket.OPEN || supportSocket.readyState === WebSocket.CONNECTING))) return;
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    supportSocket = new WebSocket(`${protocol}//${location.host}/ws?token=${encodeURIComponent(state.token)}`);
+    supportSocket.addEventListener('message', (event) => {
+      let data; try { data = JSON.parse(event.data); } catch { return; }
+      const admin = state.user && state.user.role === 'ADMIN';
+      switch (data.type) {
+        case 'connected': return;
+        case 'error': toast(data.message || 'Chat error', true); return;
+        case 'notification': showNotification(data); return;
+        case 'sent': appendChat(`You → [${data.to}]: ${data.message}`, 'chat-line chat-own'); return;
+        case 'bot': {
+          const label = data.source === 'ai' ? 'AI assistant' : 'EMS assistant';
+          appendChat(admin ? `${label} → ${data.toName || ''} [${data.to}]: ${data.message}` : `${label}: ${data.message}`, 'chat-bot');
+          return;
+        }
+        case 'chat':
+          if (admin) {
+            appendChat(`${data.fromName} [${data.from}]: ${data.message}`, 'chat-line');
+            $('#chat-target-admin').value = data.from;
+          } else {
+            appendChat(`Administrator (${data.fromName}): ${data.message}`, 'chat-line chat-admin');
+          }
+          return;
+        default: return;
+      }
+    });
+    supportSocket.addEventListener('close', () => {
+      supportSocket = null;
+      // Reconnect automatically while logged in (e.g. after a Swarm task restart).
+      if (state.token && !supportRetry) supportRetry = setTimeout(() => { supportRetry = null; connectSupport(); }, 3000);
+    });
+    supportSocket.addEventListener('error', () => toast('Support connection unavailable, retrying...', true));
+  }
+  function sendSupport(message, target) {
+    if (!supportSocket || supportSocket.readyState !== WebSocket.OPEN) throw new Error('Support connection is not ready. Please try again.');
+    supportSocket.send(JSON.stringify({ type: 'chat', message, to: target || '' }));
+  }
+  $('#chat-form-client').addEventListener('submit', (e) => { e.preventDefault(); try { const v=$('#chat-input-client').value.trim(); if(v){sendSupport(v); appendChat(`You: ${v}`, 'chat-line chat-own'); $('#chat-input-client').value='';} } catch(err){toast(err.message,true);} });
+  $('#chat-form-admin').addEventListener('submit', (e) => { e.preventDefault(); try { const v=$('#chat-input-admin').value.trim(), target=$('#chat-target-admin').value.trim(); if(v&&target){sendSupport(v,target); $('#chat-input-admin').value='';} } catch(err){toast(err.message,true);} });
 
   function logout() {
     sessionStorage.clear();
@@ -74,6 +132,8 @@
     state.user = null;
     state.users = [];
     state.devices = [];
+    if (supportRetry) { clearTimeout(supportRetry); supportRetry = null; }
+    if (supportSocket) { supportSocket.close(); supportSocket = null; }
     render();
   }
 

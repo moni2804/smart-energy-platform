@@ -93,6 +93,12 @@ http:
       middlewares: [jwt-auth]
       service: monitoring-service
 
+    support-websocket:
+      rule: "Path(`/ws`)"
+      entryPoints: [web]
+      priority: 100
+      service: customer-support-service
+
     frontend:
       rule: "PathPrefix(`/`)"
       entryPoints:
@@ -119,7 +125,13 @@ http:
     monitoring-service:
       loadBalancer:
         servers:
-          - url: "http://monitoring-service:8084"
+          - url: "http://monitoring-service-1:8084"
+          - url: "http://monitoring-service-2:8084"
+
+    customer-support-service:
+      loadBalancer:
+        servers:
+          - url: "http://customer-support-service:8085"
 
     frontend:
       loadBalancer:

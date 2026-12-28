@@ -1,0 +1,65 @@
+digraph EMS_A3 {
+  graph [label="Energy Management System — Assignment 3 — UML Deployment Diagram (Docker Swarm)",
+         labelloc=t, fontsize=20, fontname="Arial Bold", fontcolor="#172B4D",
+         rankdir=LR, splines=spline, compound=true, newrank=true, nodesep=0.35, ranksep=0.9, pad=0.3];
+  node [shape=box3d, style=filled, fontname="Arial", fontsize=10, color="#526581", fillcolor="#F4F7FB", fontcolor="#172B4D", margin="0.14,0.08"];
+  edge [fontname="Arial", fontsize=8.5, color="#526581", fontcolor="#344563", penwidth=1.3, arrowsize=0.7];
+
+  subgraph cluster_user {
+    label="«device» Client PC"; style="rounded"; color="#3B82F6"; fontname="Arial Bold"; fontsize=11;
+    browser [label="«execution environment»\nWeb browser\n──────────\n«artifact» EMS UI (HTML/JS)\nREST + WebSocket client", fillcolor="#E8F1FF"];
+    desk [label="«artifact»\nDesktop device simulator\n(Python / Tkinter, optional)", fillcolor="#E7F8F0"];
+  }
+
+  gemini [label="«external system»\nGoogle Gemini API\nHTTPS generateContent", fillcolor="#FDF2F8", color="#BE185D"];
+
+  subgraph cluster_swarm {
+    label="«device» Docker Swarm manager node   —   «execution environment» Docker Engine (swarm mode), overlay network shared-network";
+    style="rounded"; color="#7892B5"; penwidth=1.8; fontname="Arial Bold"; fontsize=11; margin=18;
+
+    proxy [label="«container» reverse-proxy ×1\nTraefik v3.6 — API Gateway\n:80 HTTP/WS  |  :8080 dashboard\nJWT ForwardAuth", fillcolor="#FFF4D6", color="#D69E2E"];
+    frontend [label="«container» frontend ×1\nNginx :80", fillcolor="#EAF4FF"];
+    auth [label="«container» auth-service ×1\nSpring Boot :8083", fillcolor="#EAF4FF"];
+    users [label="«container» user-service ×1\nSpring Boot :8081", fillcolor="#EAF4FF"];
+    devices [label="«container» device-service ×1\nSpring Boot :8082", fillcolor="#EAF4FF"];
+    support [label="«container» customer-support-service ×2\nSpring Boot :8085\nWebSocket /ws + chat\n15 rules → AI fallback", fillcolor="#F1EAFE", color="#8B5CF6", penwidth=1.8];
+    sim [label="«container» device-simulator ×3\nClient 1 … N (Python / Pika)\neach simulates its own devices", fillcolor="#E7F8F0", color="#15966A", penwidth=1.8];
+    lb [label="«container» load-balancer ×1\nPython / Pika\nsingle consumer\nconsistent hashing(device_id)", fillcolor="#E7F8F0", color="#15966A", penwidth=1.8];
+    rabbit [label="«container» rabbitmq ×1\nRabbitMQ 3.13 :5672 / :15672\n──────────\ndevice.measurements.queue\nmonitoring.ingest.1 … N\nems.synchronization (topic)\nems.notifications (fanout)\nems.chat.relay (fanout)", shape=component, fillcolor="#FFF0E8", color="#E07842", penwidth=1.8];
+    mon [label="«container» monitoring-service ×N (N=3)\nSpring Boot :8084\ntask slot i consumes monitoring.ingest.i\nhourly aggregation + overconsumption", fillcolor="#EAF4FF", color="#3B82F6", penwidth=1.8];
+
+    authdb [label="«container» auth-db\nMySQL 8 auth_db", shape=cylinder, fillcolor="#F1F5F9"];
+    userdb [label="«container» user-db\nMySQL 8 user_db", shape=cylinder, fillcolor="#F1F5F9"];
+    devdb [label="«container» device-db\nMySQL 8 device_db", shape=cylinder, fillcolor="#F1F5F9"];
+    mondb [label="«container» monitoring-db\nMySQL 8 monitoring_db", shape=cylinder, fillcolor="#F1F5F9"];
+  }
+
+  browser -> proxy [label="HTTP REST + WebSocket", color="#2563EB", penwidth=2];
+  proxy -> frontend [label="/"];
+  proxy -> auth [label="/auth"];
+  proxy -> users [label="/api/users (JWT)"];
+  proxy -> devices [label="/api/devices (JWT)"];
+  proxy -> mon [label="/api/monitoring (JWT)\nSwarm VIP"];
+  proxy -> support [label="/ws (WebSocket upgrade)", color="#8B5CF6", penwidth=1.8];
+  support -> auth [label="validate JWT", style=dashed, color="#7B61A8"];
+  support -> gemini [label="HTTPS (no rule matched)", color="#BE185D", style=dashed];
+  users -> auth [label="REST", style=dashed, color="#7B61A8"];
+  devices -> users [label="REST", style=dashed, color="#7B61A8"];
+  sim -> devices [label="REST device list", style=dashed, color="#7B61A8"];
+
+  sim -> rabbit [label="AMQP measurements", color="#15966A"];
+  desk -> rabbit [label="AMQP :5672", color="#15966A"];
+  rabbit -> lb [label="consume central queue", color="#15966A", penwidth=1.8];
+  lb -> rabbit [label="publish ingest queue i", color="#15966A", penwidth=1.8];
+  rabbit -> mon [label="monitoring.ingest.i", color="#15966A", penwidth=1.8];
+  users -> rabbit [label="sync events", color="#D97706"];
+  devices -> rabbit [label="sync events", color="#D97706"];
+  rabbit -> mon [label="sync queue i", color="#D97706", style=dashed];
+  mon -> rabbit [label="overconsumption", color="#C2410C"];
+  rabbit -> support [label="notifications + chat relay", color="#C2410C"];
+
+  auth -> authdb [label="JDBC"]; users -> userdb [label="JDBC"]; devices -> devdb [label="JDBC"]; mon -> mondb [label="JDBC"];
+
+  {rank=same; frontend; auth; users; devices; support}
+  {rank=same; authdb; userdb; devdb; mondb}
+}

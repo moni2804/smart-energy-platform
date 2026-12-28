@@ -1,4 +1,4 @@
--- Demo history for the seeded client account.
+-- Demo history for the seeded client account (client / configured locally)
 -- Date: 2026-11-23. Safe to run more than once.
 INSERT INTO device_owners (device_id, user_id)
 VALUES ('4618263c-e59d-476a-9a3e-5b11e4f0be7b', '22222222-2222-2222-2222-222222222222')

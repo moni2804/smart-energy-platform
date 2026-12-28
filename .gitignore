@@ -1,30 +1,26 @@
-﻿# IDE
-.idea/
-.vscode/
-*.iml
-
-# Java
-target/
-*.jar
-
-# Node
-node_modules/
-
-# Python
-__pycache__/
-*.pyc
-.venv/
-.venv-*/
-venv/
-
-# Environment and secrets
+# Local secrets
 .env
 .env.*
 !.env.example
 
-# Logs
-*.log
+# Java and IDE output
+**/target/
+*.jar
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
 
-# OS
+# Python output and simulator state
+__pycache__/
+*.pyc
+.initialized_devices.json
+.venv/
+.venv-*/
+venv/
+
+# OS files and logs
 .DS_Store
 Thumbs.db
+*.log
